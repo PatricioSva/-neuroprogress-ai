@@ -16,6 +16,20 @@ NeuroProgress AI brings together three ways to explore the engineering behind ne
 
 The project is a foundation for future work with authorized longitudinal research data. It does not currently establish a relationship between imaging and cognitive change or make a prognosis.
 
+## Application preview
+
+**Imaging workspace — MNI152 reference template**
+
+![Axial, coronal and sagittal views of the MNI152 T1 reference template in the NeuroProgress imaging workspace](docs/images/mni152-anatomical-planes.png)
+
+The views show a population-derived anatomical reference distributed with [Nilearn](https://nilearn.github.io/stable/modules/generated/nilearn.datasets.load_mni152_template.html), not an individual patient's scan.
+
+**Image processing — reference and Gaussian smoothing**
+
+![Side-by-side comparison of an MNI152 reference slice and a Gaussian-smoothed version in the NeuroProgress image processing interface](docs/images/mni152-image-processing.png)
+
+The smoothing is an educational image-processing operation; it does not identify disease or measure progression.
+
 ## Longitudinal research workspace
 
 Import an authorized CSV (maximum 10 MB) with columns `subject_id,visit_month,measure,score`. Each row represents one participant, one elapsed time from baseline in months, and one named cognitive measure. IDs must be pseudonymous, months non-negative, scores numeric and finite, and duplicate subject/month/measure rows are rejected. Measure names and scoring conventions must be consistent. The interface plots actual observations, and queries cohort summaries using temporary in-memory SQLite. No example patient data is bundled.
