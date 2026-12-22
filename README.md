@@ -4,6 +4,8 @@
 
 Python · Streamlit · Neuroimaging · Computer Vision · SQLite · Machine Learning
 
+[▶ Open the live demo](https://patriciosva-neuroprogress.streamlit.app/)
+
 > **Project status:** Research and portfolio prototype. No Alzheimer’s prediction model, clinical validation or patient data is included. Not for clinical use.
 
 ## At a glance
