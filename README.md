@@ -76,4 +76,4 @@ git remote add origin https://github.com/YOUR_USERNAME/neuroprogress-ai.git
 git push -u origin main
 ```
 
-Replace `YOUR_USERNAME`. Do not commit private or restricted data, credentials, or local databases. No license is included; choose one after reviewing the intended use and applicable dependency and dataset terms.
+Replace `YOUR_USERNAME`. Do not commit private or restricted data, credentials, or local databases. The project code is available under the MIT License; see [LICENSE](LICENSE). Third-party datasets, templates and dependencies are subject to their own terms.
