@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+data/
+.env
+.DS_Store
+# Never commit research scans or exported participant tables.
+*.nii
+*.nii.gz
+*.dcm
+*.sqlite
+*.sqlite3
+*.csv
