@@ -30,7 +30,16 @@ The views show a population-derived anatomical reference distributed with [Nilea
 
 The smoothing is an educational image-processing operation; it does not identify disease or measure progression.
 
-## Longitudinal research workspace
+## Public demo and local research mode
+
+The repository provides two entrypoints:
+
+- `public_app.py` starts the **public portfolio demo**. CSV and NIfTI uploads and the persistent SQLite experiment ledger are disabled. The digit experiment runs for the current session only, without saving results. This is the file to select for public hosting.
+- `app.py` starts the **local research prototype**, with authorized CSV/NIfTI uploads and a local SQLite digit-experiment ledger. Use it only in a private, access-controlled environment, and do not upload identifiable clinical data. This is not production or clinical software.
+
+Run the public version locally with `python -m streamlit run public_app.py`. For Streamlit Community Cloud, select the repository, the `main` branch and **`public_app.py`** as the main file. Do not deploy `app.py` publicly: its research upload and SQLite features are intended only for controlled local use. No app in this repository predicts Alzheimer’s disease.
+
+## Longitudinal research workspace (local mode)
 
 Import an authorized CSV (maximum 10 MB) with columns `subject_id,visit_month,measure,score`. Each row represents one participant, one elapsed time from baseline in months, and one named cognitive measure. IDs must be pseudonymous, months non-negative, scores numeric and finite, and duplicate subject/month/measure rows are rejected. Measure names and scoring conventions must be consistent. The interface plots actual observations, and queries cohort summaries using temporary in-memory SQLite. No example patient data is bundled.
 
@@ -71,7 +80,8 @@ Before working with OASIS-2, review the [official access page and current data-u
 
 ## Files
 
-- `app.py` — Streamlit interface
+- `public_app.py` — public demo entrypoint with uploads and persistent storage disabled
+- `app.py` — local research interface and shared application logic
 - `mri.py` — MNI152 and research NIfTI loading, slice extraction and display processing
 - `longitudinal.py` — visit validation and in-memory SQL summaries
 - `core.py` — digit model and SQLite experiment storage

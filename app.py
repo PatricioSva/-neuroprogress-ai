@@ -1,3 +1,4 @@
+import os
 import numpy as np
 import pandas as pd
 import altair as alt
@@ -5,6 +6,8 @@ import streamlit as st
 from core import history, run_experiment, save_experiment
 from mri import load_volume, get_slice, display_image, read_uploaded_nifti
 from longitudinal import validate_visits, summaries
+
+PUBLIC_DEMO = os.environ.get('NEUROPROGRESS_PUBLIC_DEMO') == '1'
 
 st.set_page_config(page_title='NeuroProgress AI | Imaging workspace', page_icon='◈', layout='wide')
 st.markdown('''<style>
@@ -40,86 +43,94 @@ with st.sidebar:
     page=st.radio('Navigation',['Longitudinal research','Imaging workspace','Image processing','Neural network lab','SQL experiment log','Research notes'],label_visibility='collapsed')
     st.markdown('---')
     st.markdown('<span class="pill">EDUCATIONAL PROTOTYPE</span>',unsafe_allow_html=True)
-    st.caption('Research illustration and technical exploration. No clinical use.')
+    st.caption('Public demonstration · File uploads disabled' if PUBLIC_DEMO else 'Research illustration and technical exploration. No clinical use.')
 
 if page == 'Longitudinal research':
     heading('Longitudinal research / bring authorized data','Follow changes over time','Explore repeated cognitive measurements from a research cohort, organized by participant and visit. This workspace does not provide clinical predictions or diagnosis.')
-    st.markdown('<div class="banner"><b>Research use only.</b> Upload only data you are authorized to process. Use a private, access-controlled local environment and pseudonymous study IDs; this prototype is not secured for real patient records or public hosting.</div>',unsafe_allow_html=True)
-    st.write('')
-    left,right=st.columns([1.4,1])
-    with left:
-        st.markdown('### 01 / Load longitudinal measurements')
-        st.write('Provide a CSV with one row per participant, visit and measure. Use time elapsed from baseline in months; keep different cognitive measures separate.')
-        with st.expander('Required CSV format'):
-            st.code('subject_id,visit_month,measure,score',language='text')
-            st.caption('Headers only: no sample patient records are included. For each row supply a pseudonymous ID, non-negative elapsed month, assessment name and numeric score. Do not include names, dates of birth or other direct identifiers. A single measure must use a consistent version and scoring convention.')
-        upload=st.file_uploader('Upload authorized CSV',type=['csv'],help='CSV limit: 10 MB. Files are handled in session memory and are not saved to the experiment database.')
-    with right:
-        st.markdown('<div class="panel"><div class="eyebrow">Study design</div><h3>Data before prediction</h3><div class="muted">A valid prediction study requires a defined outcome, timing, participant-level splits and independent evaluation. No Alzheimer’s model has been trained here.</div></div>',unsafe_allow_html=True)
-        st.markdown('<div class="panel"><div class="eyebrow">In this workspace</div><h3>What can be explored</h3><div class="muted">Inspect individual trajectories and calculate cohort summaries with an in-memory SQL query. Compare two separately supplied NIfTI scans. Image-derived features and automated record linkage are not implemented.</div></div>',unsafe_allow_html=True)
-    if upload is not None:
-        try:
-            if upload.size > 10 * 1024 * 1024:
-                raise ValueError('CSV exceeds the 10 MB limit.')
-            visits=validate_visits(pd.read_csv(upload, dtype={'subject_id':str,'measure':str}))
-            st.markdown('### 02 / Explore trajectories')
-            measures=sorted(visits.measure.unique().tolist())
-            selected=st.selectbox('Cognitive measure',measures)
-            subset=visits[visits.measure==selected]
-            participant=st.selectbox('Pseudonymous participant',sorted(subset.subject_id.unique().tolist()))
-            person=subset[subset.subject_id==participant].sort_values('visit_month')
-            a,b,c=st.columns(3)
-            a.metric('Participants',int(subset.subject_id.nunique()))
-            b.metric('Recorded observations',len(subset))
-            c.metric('Selected participant visits',len(person))
-            st.caption('Observed scores only. A line connects recorded visits; it is not a forecast. The meaning and direction of change depend on the instrument and its version.')
-            plot=alt.Chart(person).mark_line(point=alt.OverlayMarkDef(size=100),color='#4b826d',strokeWidth=3).encode(x=alt.X('visit_month:Q',title='Months since baseline'),y=alt.Y('score:Q',title=f'{selected} score',scale=alt.Scale(zero=False)),tooltip=['visit_month','score']).properties(height=280)
-            st.altair_chart(graph_style(plot),use_container_width=True)
-            st.dataframe(person[['visit_month','measure','score']],hide_index=True,use_container_width=True)
-            st.markdown('### 03 / Cohort summary with SQL')
-            st.dataframe(summaries(visits),hide_index=True,use_container_width=True)
-            with st.expander('See the query'):
-                st.code('''SELECT measure, COUNT(*) AS observations,
-       COUNT(DISTINCT subject_id) AS participants,
-       MIN(visit_month) AS first_month, MAX(visit_month) AS last_month
-FROM visits GROUP BY measure ORDER BY measure;''',language='sql')
-            st.caption('The cohort table is queried in a temporary in-memory SQLite database; no uploaded rows are written to the local experiment ledger.')
-            st.markdown('### 04 / Compare research images')
-            st.caption('Optional: select two visits above and provide their authorized NIfTI-1 scans below (up to 40 MB per file). You are responsible for verifying that both files belong to the selected participant and visits. Uploads remain in memory and are not linked or saved.')
-            months=sorted(person.visit_month.tolist())
-            if len(months) < 2:
-                st.info('At least two recorded visits are needed to select a longitudinal comparison.')
-            else:
-                one,two=st.columns(2)
-                with one:
-                    month_a=st.selectbox('First visit month',months,index=0,key='month_a')
-                    file_a=st.file_uploader('First visit NIfTI (.nii or .nii.gz)',type=['nii','gz'],key='mri_a')
-                with two:
-                    month_b=st.selectbox('Second visit month',months,index=len(months)-1,key='month_b')
-                    file_b=st.file_uploader('Second visit NIfTI (.nii or .nii.gz)',type=['nii','gz'],key='mri_b')
-                if file_a is not None and file_b is not None:
-                    if month_a == month_b:
-                        st.warning('Choose two different visits.')
-                    else:
-                        try:
-                            scan_a=read_uploaded_nifti(file_a.getvalue(),file_a.name)
-                            scan_b=read_uploaded_nifti(file_b.getvalue(),file_b.name)
-                            image_plane=st.selectbox('Comparison plane',['Axial','Coronal','Sagittal'],key='comparison_plane')
-                            axis={'Sagittal':0,'Coronal':1,'Axial':2}[image_plane]
-                            fraction=st.slider('Relative slice position (%)',0,100,50,key='comparison_slice')/100
-                            ia=round((scan_a.shape[axis]-1)*fraction)
-                            ib=round((scan_b.shape[axis]-1)*fraction)
-                            ca,cb=st.columns(2)
-                            with ca: st.image(display_image(get_slice(scan_a,image_plane,ia)),caption=f'Visit {month_a:g} months · voxel slice {ia}',use_container_width=True)
-                            with cb: st.image(display_image(get_slice(scan_b,image_plane,ib)),caption=f'Visit {month_b:g} months · voxel slice {ib}',use_container_width=True)
-                            st.warning('Visual comparison only. The scans are not registered, and the same relative slice position may represent different anatomy. Contrast is normalized independently. Do not infer atrophy or progression from these images.')
-                        except Exception as exc:
-                            st.error(f'Could not load NIfTI-1 images: {exc}')
-
-        except (ValueError, pd.errors.ParserError, UnicodeDecodeError) as exc:
-            st.error(f'Cannot use this file: {exc}')
+    if PUBLIC_DEMO:
+        st.markdown('<div class="banner"><b>Public demonstration.</b> File uploads are disabled in this online version. Do not share personal, clinical or research data here.</div>', unsafe_allow_html=True)
+        st.markdown('### A research workflow for authorized data')
+        st.write('The local version can visualize cognitive observations over time and compare two separately supplied NIfTI images. No datasets are included in this public demonstration.')
+        st.info('No brain MRI prediction model, automated image registration, longitudinal imaging analysis or clinical validation is included.')
+        st.markdown('### Research safeguards')
+        st.write('Use authorized data in a suitable private environment. Keep visits from each participant in the same data partition and define the study outcome before modeling.')
     else:
-        st.info('No dataset loaded. Once you have authorized research data, upload a CSV in the format above to explore actual observations.')
+        st.markdown('<div class="banner"><b>Research use only.</b> Upload only data you are authorized to process. Use a private, access-controlled local environment and pseudonymous study IDs; this prototype is not secured for real patient records or public hosting.</div>',unsafe_allow_html=True)
+        st.write('')
+        left,right=st.columns([1.4,1])
+        with left:
+            st.markdown('### 01 / Load longitudinal measurements')
+            st.write('Provide a CSV with one row per participant, visit and measure. Use time elapsed from baseline in months; keep different cognitive measures separate.')
+            with st.expander('Required CSV format'):
+                st.code('subject_id,visit_month,measure,score',language='text')
+                st.caption('Headers only: no sample patient records are included. For each row supply a pseudonymous ID, non-negative elapsed month, assessment name and numeric score. Do not include names, dates of birth or other direct identifiers. A single measure must use a consistent version and scoring convention.')
+            upload=st.file_uploader('Upload authorized CSV',type=['csv'],help='CSV limit: 10 MB. Files are handled in session memory and are not saved to the experiment database.')
+        with right:
+            st.markdown('<div class="panel"><div class="eyebrow">Study design</div><h3>Data before prediction</h3><div class="muted">A valid prediction study requires a defined outcome, timing, participant-level splits and independent evaluation. No Alzheimer’s model has been trained here.</div></div>',unsafe_allow_html=True)
+            st.markdown('<div class="panel"><div class="eyebrow">In this workspace</div><h3>What can be explored</h3><div class="muted">Inspect individual trajectories and calculate cohort summaries with an in-memory SQL query. Compare two separately supplied NIfTI scans. Image-derived features and automated record linkage are not implemented.</div></div>',unsafe_allow_html=True)
+        if upload is not None:
+            try:
+                if upload.size > 10 * 1024 * 1024:
+                    raise ValueError('CSV exceeds the 10 MB limit.')
+                visits=validate_visits(pd.read_csv(upload, dtype={'subject_id':str,'measure':str}))
+                st.markdown('### 02 / Explore trajectories')
+                measures=sorted(visits.measure.unique().tolist())
+                selected=st.selectbox('Cognitive measure',measures)
+                subset=visits[visits.measure==selected]
+                participant=st.selectbox('Pseudonymous participant',sorted(subset.subject_id.unique().tolist()))
+                person=subset[subset.subject_id==participant].sort_values('visit_month')
+                a,b,c=st.columns(3)
+                a.metric('Participants',int(subset.subject_id.nunique()))
+                b.metric('Recorded observations',len(subset))
+                c.metric('Selected participant visits',len(person))
+                st.caption('Observed scores only. A line connects recorded visits; it is not a forecast. The meaning and direction of change depend on the instrument and its version.')
+                plot=alt.Chart(person).mark_line(point=alt.OverlayMarkDef(size=100),color='#4b826d',strokeWidth=3).encode(x=alt.X('visit_month:Q',title='Months since baseline'),y=alt.Y('score:Q',title=f'{selected} score',scale=alt.Scale(zero=False)),tooltip=['visit_month','score']).properties(height=280)
+                st.altair_chart(graph_style(plot),use_container_width=True)
+                st.dataframe(person[['visit_month','measure','score']],hide_index=True,use_container_width=True)
+                st.markdown('### 03 / Cohort summary with SQL')
+                st.dataframe(summaries(visits),hide_index=True,use_container_width=True)
+                with st.expander('See the query'):
+                    st.code('''SELECT measure, COUNT(*) AS observations,
+           COUNT(DISTINCT subject_id) AS participants,
+           MIN(visit_month) AS first_month, MAX(visit_month) AS last_month
+    FROM visits GROUP BY measure ORDER BY measure;''',language='sql')
+                st.caption('The cohort table is queried in a temporary in-memory SQLite database; no uploaded rows are written to the local experiment ledger.')
+                st.markdown('### 04 / Compare research images')
+                st.caption('Optional: select two visits above and provide their authorized NIfTI-1 scans below (up to 40 MB per file). You are responsible for verifying that both files belong to the selected participant and visits. Uploads remain in memory and are not linked or saved.')
+                months=sorted(person.visit_month.tolist())
+                if len(months) < 2:
+                    st.info('At least two recorded visits are needed to select a longitudinal comparison.')
+                else:
+                    one,two=st.columns(2)
+                    with one:
+                        month_a=st.selectbox('First visit month',months,index=0,key='month_a')
+                        file_a=st.file_uploader('First visit NIfTI (.nii or .nii.gz)',type=['nii','gz'],key='mri_a')
+                    with two:
+                        month_b=st.selectbox('Second visit month',months,index=len(months)-1,key='month_b')
+                        file_b=st.file_uploader('Second visit NIfTI (.nii or .nii.gz)',type=['nii','gz'],key='mri_b')
+                    if file_a is not None and file_b is not None:
+                        if month_a == month_b:
+                            st.warning('Choose two different visits.')
+                        else:
+                            try:
+                                scan_a=read_uploaded_nifti(file_a.getvalue(),file_a.name)
+                                scan_b=read_uploaded_nifti(file_b.getvalue(),file_b.name)
+                                image_plane=st.selectbox('Comparison plane',['Axial','Coronal','Sagittal'],key='comparison_plane')
+                                axis={'Sagittal':0,'Coronal':1,'Axial':2}[image_plane]
+                                fraction=st.slider('Relative slice position (%)',0,100,50,key='comparison_slice')/100
+                                ia=round((scan_a.shape[axis]-1)*fraction)
+                                ib=round((scan_b.shape[axis]-1)*fraction)
+                                ca,cb=st.columns(2)
+                                with ca: st.image(display_image(get_slice(scan_a,image_plane,ia)),caption=f'Visit {month_a:g} months · voxel slice {ia}',use_container_width=True)
+                                with cb: st.image(display_image(get_slice(scan_b,image_plane,ib)),caption=f'Visit {month_b:g} months · voxel slice {ib}',use_container_width=True)
+                                st.warning('Visual comparison only. The scans are not registered, and the same relative slice position may represent different anatomy. Contrast is normalized independently. Do not infer atrophy or progression from these images.')
+                            except Exception as exc:
+                                st.error(f'Could not load NIfTI-1 images: {exc}')
+
+            except (ValueError, pd.errors.ParserError, UnicodeDecodeError) as exc:
+                st.error(f'Cannot use this file: {exc}')
+        else:
+            st.info('No dataset loaded. Once you have authorized research data, upload a CSV in the format above to explore actual observations.')
 
 elif page == 'Imaging workspace':
     heading('Imaging workspace  /  MNI152 reference','Explore the brain in three planes','A working viewer for a real T1-weighted MRI-derived reference template. Navigate through the volume and inspect its structure from three perspectives.')
@@ -175,7 +186,9 @@ elif page == 'Neural network lab':
     a,b,c=st.columns(3); a.metric('Input','64 pixel features'); b.metric('Hidden layer','64 neurons'); c.metric('Output','10 digit classes')
     if st.button('Train digit model',type='primary'):
         with st.spinner('Training and evaluating…'):
-            st.session_state['result']=run_experiment(); save_experiment(st.session_state['result'])
+            st.session_state['result']=run_experiment()
+            if not PUBLIC_DEMO:
+                save_experiment(st.session_state['result'])
     if 'result' in st.session_state:
         r=st.session_state['result']; st.write('')
         a,b,c,d=st.columns(4); a.metric('Test accuracy',f"{r['accuracy']:.1%}"); b.metric('Macro F1',f"{r['macro_f1']:.3f}"); c.metric('Train images',r['train_size']); d.metric('Test images',r['test_size'])
@@ -194,11 +207,14 @@ elif page == 'Neural network lab':
     else: st.caption('Run the experiment to see measured results; no performance figures are pre-filled.')
 elif page == 'SQL experiment log':
     heading('SQL  /  reproducibility','Experiment history','The database stores results of the digit-classification experiment. The MRI template is not used to train that model.')
-    rows=history()
-    if rows: st.dataframe(pd.DataFrame(rows,columns=['Run','UTC timestamp','Dataset','Model','Seed','Train','Test','Accuracy','Macro F1']),hide_index=True,use_container_width=True)
-    else: st.info('No recorded experiments yet. Run the digit model first.')
+    if PUBLIC_DEMO:
+        st.info('Experiment storage is disabled in the public demo. Run the model to see results in the current session; results are not saved.')
+    else:
+        rows=history()
+        if rows: st.dataframe(pd.DataFrame(rows,columns=['Run','UTC timestamp','Dataset','Model','Seed','Train','Test','Accuracy','Macro F1']),hide_index=True,use_container_width=True)
+        else: st.info('No recorded experiments yet. Run the digit model first.')
     st.code('SELECT id, created_at, dataset, model, seed,\n       train_size, test_size, accuracy, macro_f1\nFROM experiments\nORDER BY id DESC;',language='sql')
-    st.caption('Stored locally in SQLite: run metadata, aggregate metrics and confusion matrix. No images or individual predictions are saved.')
+    st.caption('Example query. Saving and the SQLite ledger are disabled online.' if PUBLIC_DEMO else 'Stored locally in SQLite: run metadata, aggregate metrics and confusion matrix. No images or individual predictions are saved.')
 else:
     heading('Research notes  /  boundaries','What this prototype can and cannot show','The MNI152 viewer illustrates neuroimaging and image processing. A clinical research project requires distinct data, validation and governance.')
     st.markdown('''### MRI reference
